@@ -262,7 +262,7 @@ func main() {
 		token:    os.Getenv("HOLYARRS_PLUGIN_TOKEN"),
 		sidecar:  envOr("HOLYARRS_PLUGIN_SETTING_SIDECAR_URL", "http://alass-sidecar:8191"),
 		minShift: minShift,
-		client:   &http.Client{Timeout: 5 * time.Minute},
+		client:   &http.Client{Timeout: 35 * time.Minute},
 		seen:     map[string]time.Time{},
 	}
 

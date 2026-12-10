@@ -26,7 +26,7 @@ docker run -d \
   ghcr.io/tommasoamici/alass-sidecar:latest
 ```
 
-`ALASS_MEDIA_ROOTS` is a comma-separated list of folders to search for the subtitle by its file name. The matching video must sit beside the subtitle. Optional settings: `ALASS_BIN` (default `alass-cli`), `ALASS_TIMEOUT` (default `10m`), `ALASS_ADDR` (default `:8191`).
+`ALASS_MEDIA_ROOTS` is a comma-separated list of folders to search for the subtitle by its file name. The matching video must sit beside the subtitle. Optional settings: `ALASS_BIN` (default `alass-cli`), `ALASS_TIMEOUT` (default `30m`), `ALASS_ADDR` (default `:8191`).
 
 Check it with `curl http://<host>:8191/health` → `{"ok":true}`.
 

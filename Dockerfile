@@ -17,6 +17,6 @@ COPY --from=sidecar /out/alass-sidecar /usr/local/bin/alass-sidecar
 ENV ALASS_MEDIA_ROOTS=/media \
     ALASS_ADDR=:8191 \
     ALASS_BIN=alass-cli \
-    ALASS_TIMEOUT=10m
+    ALASS_TIMEOUT=30m
 EXPOSE 8191
 ENTRYPOINT ["/usr/local/bin/alass-sidecar"]
