@@ -7,8 +7,8 @@
     "TommasoAmici"
   ],
   "repo": "https://github.com/TommasoAmici/holyarrs-alass",
-  "tag": "v0.1.2",
-  "commit": "b39d050fc3b451e13199363b4de139f44a9d4d39",
+  "tag": "v0.1.3",
+  "commit": "babdcb19240ee3c3871fd6a6f0fe6867badb5061",
   "icon_url": "https://raw.githubusercontent.com/TommasoAmici/holyarrs-alass/main/plugin/icon.svg",
   "min_app_version": "1.3.0",
   "descriptions": {
