@@ -4,7 +4,7 @@ Automatically align subtitles HolyArrs saves to their video with [alass](https:/
 
 The plugin subscribes to `library.subtitle`. When HolyArrs saves or upgrades a subtitle it asks a small sidecar for the constant timing offset, then applies it through HolyArrs' own `POST /api/v1/subtitles/{id}/sync` route. The fix is recorded by HolyArrs and can be undone from the subtitle's page.
 
-Only a constant shift is applied (`alass --no-splits`). Offsets below the configured threshold are ignored.
+Only a constant shift is applied (`alass --no-split`). Offsets below the configured threshold are ignored.
 
 ## Parts
 

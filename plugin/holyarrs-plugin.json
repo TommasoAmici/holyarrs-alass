@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "author": "Tommaso Amici",
   "description": "Align subtitles HolyArrs saves to the video with alass, through a sidecar you run.",
-  "long_description": "When HolyArrs saves or upgrades a subtitle, this plugin sends its file name to an alass sidecar container, which finds the matching video in your mounted media folders and computes the timing shift. The plugin then applies that shift with HolyArrs' own Sync fix route, so the change is recorded in HolyArrs and can be undone. The sidecar runs alass with --no-splits, so only a constant offset is applied; files whose offset is below the chosen threshold are left alone. No media is changed by the plugin itself.",
+  "long_description": "When HolyArrs saves or upgrades a subtitle, this plugin sends its file name to an alass sidecar container, which finds the matching video in your mounted media folders and computes the timing shift. The plugin then applies that shift with HolyArrs' own Sync fix route, so the change is recorded in HolyArrs and can be undone. The sidecar runs alass with --no-split, so only a constant offset is applied; files whose offset is below the chosen threshold are left alone. No media is changed by the plugin itself.",
   "how_it_works": [
     "Run the alass-sidecar container with your movie and TV folders mounted read-only.",
     "Install this plugin, allow the sidecar as your own server under Also allow your own server, and set its address in the plugin settings.",

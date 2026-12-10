@@ -1,6 +1,6 @@
 // Command alass-sidecar exposes alass over HTTP for the HolyArrs alass plugin.
 // It finds a subtitle and its video in the mounted media roots, aligns the
-// subtitle with --no-splits, and reports the constant offset in milliseconds.
+// subtitle with --no-split, and reports the constant offset in milliseconds.
 package main
 
 import (
@@ -142,7 +142,7 @@ func (s *server) align(ctx context.Context, name string) (alignResponse, error) 
 
 	runCtx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, s.bin, video, sub, tmpPath, "--no-splits")
+	cmd := exec.CommandContext(runCtx, s.bin, video, sub, tmpPath, "--no-split")
 	if raw, err := cmd.CombinedOutput(); err != nil {
 		text := strings.TrimSpace(string(raw))
 		if len(text) > 400 {
