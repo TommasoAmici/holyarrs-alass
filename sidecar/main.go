@@ -1,5 +1,5 @@
 // Command alass-sidecar exposes alass over HTTP for the HolyArrs alass plugin.
-// It finds a subtitle and its video in the mounted media roots, aligns the
+// It locates a subtitle and its video in the mounted media roots, aligns the
 // subtitle with --no-split, and reports the constant offset in milliseconds.
 package main
 
@@ -22,6 +22,7 @@ import (
 
 type alignRequest struct {
 	Name string `json:"name"`
+	Path string `json:"path,omitempty"`
 }
 
 type alignResponse struct {
@@ -30,7 +31,10 @@ type alignResponse struct {
 	Video    string `json:"video,omitempty"`
 }
 
-var firstTime = regexp.MustCompile(`(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->`)
+var (
+	cueTime = regexp.MustCompile(`(\d{1,2}):(\d{2}):(\d{2})[.,](\d{2,3})\s*-->`)
+	assTime = regexp.MustCompile(`Dialogue:\s*[^,]*,\s*(\d{1,2}:\d{2}:\d{2}\.\d{2}),`)
+)
 
 type server struct {
 	roots   []string
@@ -45,16 +49,28 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func parseStamp(s string) (int64, bool) {
-	m := firstTime.FindStringSubmatch(s)
-	if m == nil {
-		return 0, false
+func stampMS(h, m, s, frac string) int64 {
+	hh, _ := strconv.ParseInt(h, 10, 64)
+	mm, _ := strconv.ParseInt(m, 10, 64)
+	ss, _ := strconv.ParseInt(s, 10, 64)
+	f, _ := strconv.ParseInt(frac, 10, 64)
+	if len(frac) == 2 { // ASS/SSA centiseconds
+		f *= 10
 	}
-	h, _ := strconv.ParseInt(m[1], 10, 64)
-	min, _ := strconv.ParseInt(m[2], 10, 64)
-	sec, _ := strconv.ParseInt(m[3], 10, 64)
-	ms, _ := strconv.ParseInt(m[4], 10, 64)
-	return ((h*60+min)*60+sec)*1000 + ms, true
+	return ((hh*60+mm)*60+ss)*1000 + f
+}
+
+func parseStamp(s string) (int64, bool) {
+	if m := cueTime.FindStringSubmatch(s); m != nil {
+		return stampMS(m[1], m[2], m[3], m[4]), true
+	}
+	if m := assTime.FindStringSubmatch(s); m != nil {
+		parts := strings.Split(strings.TrimSpace(m[1]), ":")
+		if len(parts) == 3 {
+			return stampMS(parts[0], parts[1], parts[2][:2], parts[2][3:]), true
+		}
+	}
+	return 0, false
 }
 
 func firstStamp(path string) (int64, error) {
@@ -70,61 +86,93 @@ func firstStamp(path string) (int64, error) {
 	return 0, fmt.Errorf("no timestamp in %s", filepath.Base(path))
 }
 
-func baseName(name string) string {
-	b := filepath.Base(name)
-	ext := strings.ToLower(filepath.Ext(b))
-	switch ext {
-	case ".srt", ".ass", ".ssa", ".sub", ".idx", ".mkv", ".mp4", ".avi", ".mov", ".ts", ".m4v", ".webm":
-		b = strings.TrimSuffix(b, ext)
+var subExts = map[string]bool{".srt": true, ".vtt": true, ".ass": true, ".ssa": true, ".sub": true, ".idx": true}
+var videoExts = map[string]bool{".mkv": true, ".mp4": true, ".avi": true, ".mov": true, ".ts": true, ".m4v": true, ".webm": true}
+
+func stripExt(name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if subExts[ext] || videoExts[ext] {
+		return strings.TrimSuffix(name, ext)
 	}
-	for _, suffix := range []string{".hi", ".cc", ".sdh", ".forced", ".en", ".it", ".fr", ".de", ".es"} {
-		b = strings.TrimSuffix(b, suffix)
-	}
-	return b
+	return name
 }
 
-func (s *server) find(name string) (subtitle, video string, err error) {
-	want := filepath.Base(name)
-	for _, root := range s.roots {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil || subtitle != "" || d.IsDir() {
-				return nil
-			}
-			if strings.EqualFold(filepath.Base(path), want) {
-				subtitle = path
-			}
-			return nil
-		})
-		if subtitle == "" {
+// videoFor finds the video whose name is the start of the subtitle's name,
+// so every language/tag suffix works (.pt-br, .en.sdh, .forced ...).
+func videoFor(subtitle string) (string, error) {
+	dir := filepath.Dir(subtitle)
+	subBase := stripExt(filepath.Base(subtitle))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.IsDir() || !videoExts[strings.ToLower(filepath.Ext(e.Name()))] {
 			continue
 		}
-		dir, base := filepath.Dir(subtitle), baseName(want)
-		entries, _ := os.ReadDir(dir)
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			b := e.Name()
-			ext := strings.ToLower(filepath.Ext(b))
-			switch ext {
-			case ".mkv", ".mp4", ".avi", ".mov", ".ts", ".m4v", ".webm":
-				if strings.EqualFold(baseName(b), base) {
-					video = filepath.Join(dir, b)
-					return subtitle, video, nil
-				}
+		vidBase := stripExt(e.Name())
+		if strings.EqualFold(subBase, vidBase) {
+			return filepath.Join(dir, e.Name()), nil
+		}
+		if len(subBase) > len(vidBase) && strings.EqualFold(subBase[:len(vidBase)], vidBase) {
+			next := subBase[len(vidBase)]
+			if next == '.' || next == '_' || next == '-' || next == ' ' {
+				return filepath.Join(dir, e.Name()), nil
 			}
 		}
-		return "", "", fmt.Errorf("no video beside %s", want)
 	}
-	if subtitle == "" {
-		return "", "", fmt.Errorf("%s not found under the mounted media folders", want)
-	}
-	return "", "", fmt.Errorf("no video beside %s", want)
+	return "", fmt.Errorf("no video beside %s", filepath.Base(subtitle))
 }
 
-func (s *server) align(ctx context.Context, name string) (alignResponse, error) {
+// find resolves the subtitle by its path under a media root when one is
+// given. Without a path it falls back to a name search, refusing ambiguous
+// matches.
+func (s *server) find(name, relPath string) (subtitle, video string, err error) {
+	if relPath != "" {
+		p := filepath.Clean(strings.TrimSpace(relPath))
+		if filepath.IsAbs(p) || strings.HasPrefix(p, "..") {
+			return "", "", fmt.Errorf("subtitle path must be relative to a media root")
+		}
+		for _, root := range s.roots {
+			candidate := filepath.Join(root, p)
+			if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+				subtitle = candidate
+				break
+			}
+		}
+	}
+	if subtitle == "" {
+		want := filepath.Base(name)
+		var found []string
+		for _, root := range s.roots {
+			_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil || d.IsDir() {
+					return nil
+				}
+				if strings.EqualFold(filepath.Base(path), want) {
+					found = append(found, path)
+				}
+				return nil
+			})
+		}
+		if len(found) == 0 {
+			return "", "", fmt.Errorf("%s not found under the mounted media folders", want)
+		}
+		if len(found) > 1 {
+			return "", "", fmt.Errorf("%s matches %d files; send its path", want, len(found))
+		}
+		subtitle = found[0]
+	}
+	video, err = videoFor(subtitle)
+	if err != nil {
+		return "", "", err
+	}
+	return subtitle, video, nil
+}
+
+func (s *server) align(ctx context.Context, name, relPath string) (alignResponse, error) {
 	var out alignResponse
-	sub, video, err := s.find(name)
+	sub, video, err := s.find(name, relPath)
 	if err != nil {
 		return out, err
 	}
@@ -170,7 +218,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"send {\"name\":\"Movie.en.srt\"}"}`, http.StatusBadRequest)
 			return
 		}
-		ans, err := s.align(r.Context(), in.Name)
+		ans, err := s.align(r.Context(), in.Name, in.Path)
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -191,7 +239,7 @@ func main() {
 			roots = append(roots, p)
 		}
 	}
-	timeout, err := time.ParseDuration(envOr("ALASS_TIMEOUT", "10m"))
+	timeout, err := time.ParseDuration(envOr("ALASS_TIMEOUT", "30m"))
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -4,7 +4,7 @@ Automatically align subtitles HolyArrs saves to their video with [alass](https:/
 
 The plugin subscribes to `library.subtitle`. When HolyArrs saves or upgrades a subtitle it asks a small sidecar for the constant timing offset, then applies it through HolyArrs' own `POST /api/v1/subtitles/{id}/sync` route. The fix is recorded by HolyArrs and can be undone from the subtitle's page.
 
-Only a constant shift is applied (`alass --no-split`). Offsets below the configured threshold are ignored.
+Only a constant shift is applied (`alass --no-split`). Offsets below the configured minimum (100 ms by default) or above the configured maximum (60 s by default) are ignored. The sidecar reads SRT, VTT, ASS and SSA cues and finds the video as the file whose name the subtitle starts with, so `.pt-br`, `.en.sdh` and other suffixes all work.
 
 ## Parts
 
@@ -45,9 +45,9 @@ Once listed, install **alass Subtitle Sync** normally and approve:
 
 - the `library.subtitle` event,
 - `library.read`, `files.subtitles.read` and `files.subtitles.change`,
-- the sidecar as **your own server** under *Also allow your own server* (for example `10.0.0.24:8191`).
+- the sidecar as **your own server** under *Also allow your own server* (for example `alass-sidecar.home.arpa:8191`).
 
-In the plugin settings set **alass sidecar address** to the same address, e.g. `http://10.0.0.24:8191`.
+In the plugin settings set **alass sidecar address** to the same hostname, e.g. `http://alass-sidecar.home.arpa:8191`. Add **Largest shift to apply (ms)** (default 60000) and, optionally, **Only sync below this score** (0 = off).
 
 ## 3. How a sync flows
 

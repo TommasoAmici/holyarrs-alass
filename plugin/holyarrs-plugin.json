@@ -1,10 +1,10 @@
 {
   "id": "holyarrs-alass",
   "name": "alass Subtitle Sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Tommaso Amici",
-  "description": "Align subtitles HolyArrs saves to the video with alass, through a sidecar you run.",
-  "long_description": "When HolyArrs saves or upgrades a subtitle, this plugin sends its file name to an alass sidecar container, which finds the matching video in your mounted media folders and computes the timing shift. The plugin then applies that shift with HolyArrs' own Sync fix route, so the change is recorded in HolyArrs and can be undone. The sidecar runs alass with --no-split, so only a constant offset is applied; files whose offset is below the chosen threshold are left alone. No media is changed by the plugin itself.",
+  "description": "Align subtitles HolyArrs saves to their video with an alass sidecar you run, then undoably through HolyArrs sync.",
+  "long_description": "When HolyArrs saves or upgrades a subtitle, this plugin asks an alass sidecar to align that exact subtitle to its video and applies the result with HolyArrs own Sync fix route, so it can be undone. It uses the subtitle path from the event, refuses ambiguous name matches, supports SRT/VTT/ASS/SSA, and caps shifts and scores.",
   "how_it_works": [
     "Run the alass-sidecar container with your movie and TV folders mounted read-only.",
     "Install this plugin, allow the sidecar as your own server under Also allow your own server, and set its address in the plugin settings.",
@@ -33,8 +33,8 @@
       "key": "sidecar_url",
       "label": "alass sidecar address",
       "type": "text",
-      "default": "http://alass-sidecar:8191",
-      "help": "Also add the sidecar's host under Also allow your own server."
+      "default": "http://alass-sidecar.home.arpa:8191",
+      "help": "Add the same host under Also allow your own server."
     },
     {
       "key": "min_shift_ms",
@@ -42,8 +42,22 @@
       "type": "number",
       "default": 100,
       "help": "Small offsets are left alone to avoid needless edits."
+    },
+    {
+      "key": "max_shift_ms",
+      "label": "Largest shift to apply (ms)",
+      "type": "number",
+      "default": 60000,
+      "help": "Bad matches cannot move a subtitle by more than this."
+    },
+    {
+      "key": "max_score",
+      "label": "Only sync below this score (0 = off)",
+      "type": "number",
+      "default": 0,
+      "help": "Skip subtitles whose match score is above this."
     }
   ],
   "min_app_version": "1.3.0",
-  "support_email": "tommi@users.noreply.github.com"
+  "support_email": "me@tommasoamici.com"
 }

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,9 +38,10 @@ type eventLine struct {
 }
 
 type subtitle struct {
-	ID       int64  `json:"id"`
-	FileID   int64  `json:"file_id"`
-	Language string `json:"language"`
+	ID           int64  `json:"id"`
+	FileID       int64  `json:"file_id"`
+	Language     string `json:"language"`
+	RelativePath string `json:"relative_path"`
 }
 
 type titlesAnswer struct {
@@ -58,10 +60,12 @@ type app struct {
 	token    string
 	sidecar  string
 	minShift int64
+	maxShift int64
+	maxScore int64
 	client   *http.Client
 
-	mu   sync.Mutex
-	seen map[string]time.Time
+	mu      sync.Mutex
+	seenIDs map[int64]bool
 }
 
 func envOr(key, fallback string) string {
@@ -124,36 +128,41 @@ func (a *app) call(ctx context.Context, method, path string, body any, out any) 
 	return nil
 }
 
-// findSubtitle gets the subtitle HolyArrs saved for a file and language.
-func (a *app) findSubtitle(ctx context.Context, titleID, fileID int64, language string) (int64, error) {
-	if titleID <= 0 || fileID <= 0 || language == "" {
-		return 0, fmt.Errorf("event has no title, file or language")
+// findSubtitle picks the exact saved subtitle on the event's file at the
+// event's path, so a forced subtitle and a full one don't share a fix.
+func (a *app) findSubtitle(ctx context.Context, titleID, fileID int64, language, path string) (int64, error) {
+	if titleID <= 0 || fileID <= 0 || language == "" || path == "" {
+		return 0, fmt.Errorf("event has no title, file, language or path")
 	}
 	var ans titlesAnswer
 	if err := a.call(ctx, http.MethodGet, fmt.Sprintf("/api/v1/titles/%d/subtitles", titleID), nil, &ans); err != nil {
 		return 0, err
 	}
+	want := filepath.Base(path)
 	for _, f := range ans.Files {
 		if f.FileID != fileID {
 			continue
 		}
 		for _, s := range f.Subtitles {
-			if s.Language == language && s.ID > 0 {
+			if s.Language != language || s.ID <= 0 {
+				continue
+			}
+			if s.RelativePath == path || filepath.Base(s.RelativePath) == want {
 				return s.ID, nil
 			}
 		}
 	}
-	return 0, fmt.Errorf("no saved %s subtitle for file %d", language, fileID)
+	return 0, fmt.Errorf("no saved %s subtitle for file %d at %s", language, fileID, path)
 }
 
-// align asks the alass sidecar for the constant offset of a subtitle beside
-// its video. The sidecar locates the files by name in its mounted media roots.
-func (a *app) align(ctx context.Context, name string) (int64, error) {
+// align asks the alass sidecar for the offset. The path is sent so the
+// sidecar can resolve the exact file instead of guessing by name alone.
+func (a *app) align(ctx context.Context, name, path string) (int64, error) {
 	var ans alignAnswer
-	body := map[string]any{"name": name}
 	if a.sidecar == "" {
 		return 0, fmt.Errorf("no alass sidecar address is set")
 	}
+	body := map[string]any{"name": name, "path": path}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(a.sidecar, "/")+"/v1/align", mustJSON(body))
 	if err != nil {
 		return 0, err
@@ -182,19 +191,19 @@ func mustJSON(v any) io.Reader {
 	return bytes.NewReader(b)
 }
 
-func (a *app) recent(key string) bool {
+func (a *app) seen(id int64) bool {
+	if id <= 0 {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
-	for k, at := range a.seen {
-		if now.Sub(at) > time.Hour {
-			delete(a.seen, k)
-		}
-	}
-	if _, ok := a.seen[key]; ok {
+	if a.seenIDs[id] {
 		return true
 	}
-	a.seen[key] = now
+	a.seenIDs[id] = true
+	if len(a.seenIDs) > 100000 {
+		a.seenIDs = map[int64]bool{id: true}
+	}
 	return false
 }
 
@@ -203,6 +212,9 @@ func (a *app) handle(ctx context.Context, line eventLine) {
 		return
 	}
 	if line.Payload.Movie == nil && line.Payload.Show == nil {
+		return
+	}
+	if a.seen(line.ID) {
 		return
 	}
 	titleID := int64(0)
@@ -220,28 +232,26 @@ func (a *app) handle(ctx context.Context, line eventLine) {
 	if titleID <= 0 || fileID <= 0 || language == "" || path == "" {
 		return
 	}
-	key := fmt.Sprintf("%d:%d:%s", titleID, fileID, language)
-	if a.recent(key) {
+	key := fmt.Sprintf("%d:%d:%s:%s", titleID, fileID, language, filepath.Base(path))
+	if a.maxScore > 0 && intField(line.Payload.Data["score"]) > a.maxScore {
 		return
 	}
 
-	id, err := a.findSubtitle(ctx, titleID, fileID, language)
+	id, err := a.findSubtitle(ctx, titleID, fileID, language, path)
 	if err != nil {
 		log.Printf("subtitle %s: %v", key, err)
 		return
 	}
-	offset, err := a.align(ctx, path)
+	offset, err := a.align(ctx, filepath.Base(path), path)
 	if err != nil {
 		log.Printf("subtitle %s: alass: %v", key, err)
 		return
 	}
-	// The sidecar returns output first cue minus input first cue: positive
-	// when the subtitle must move forward, negative when it must move back.
 	shift := offset
 	if shift < 0 {
 		shift = -shift
 	}
-	if shift < a.minShift {
+	if shift < a.minShift || shift > a.maxShift {
 		return
 	}
 	if err := a.call(ctx, http.MethodPost, fmt.Sprintf("/api/v1/subtitles/%d/sync", id),
@@ -257,13 +267,17 @@ func main() {
 	defer stop()
 
 	minShift, _ := strconv.ParseInt(envOr("HOLYARRS_PLUGIN_SETTING_MIN_SHIFT_MS", "100"), 10, 64)
+	maxShift, _ := strconv.ParseInt(envOr("HOLYARRS_PLUGIN_SETTING_MAX_SHIFT_MS", "60000"), 10, 64)
+	maxScore, _ := strconv.ParseInt(envOr("HOLYARRS_PLUGIN_SETTING_MAX_SCORE", "0"), 10, 64)
 	a := &app{
 		base:     envOr("HOLYARRS_PLUGIN_TARGET", "http://127.0.0.1:6262"),
 		token:    os.Getenv("HOLYARRS_PLUGIN_TOKEN"),
 		sidecar:  envOr("HOLYARRS_PLUGIN_SETTING_SIDECAR_URL", "http://alass-sidecar:8191"),
 		minShift: minShift,
+		maxShift: maxShift,
+		maxScore: maxScore,
 		client:   &http.Client{Timeout: 35 * time.Minute},
-		seen:     map[string]time.Time{},
+		seenIDs:  map[int64]bool{},
 	}
 
 	sem := make(chan struct{}, 2)
